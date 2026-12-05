@@ -20,14 +20,18 @@ Method (tuned on the 12 public practice snapshots):
     excluded (a one-day spike that is fading, not growth).
   * projection: daily visits grow at the fitted rate (capped at +15%/day,
     floored at -5%/day for established games, -15%/day for new ones) for
-    15 days (8 for games with <= 7 live days), then stay flat; the 30-day
-    total is compared with the visits still needed to reach 100,000.
+    15 days (14 for games with <= 7 live days), then stay flat; the 30-day
+    total is compared with the visits still needed to reach 100,000. A new
+    game's launch ramp lasts longer than a week: 8 days of persistence
+    clipped new games just as they took off, so v3 gives them 14.
   * week calibration: the platform drift (median log-slope of established
     games) lowers the acceptance bar in fast weeks and caps the number of
     picks in slow ones; drift shrinks toward zero when few games
     contribute, so one game cannot set the week's bar. The acceptance bar
-    itself is slope-aware: flat or declining games pay up to +0.15, so a
+    itself is slope-aware: flat or declining games pay up to +0.20, so a
     flat game must project much closer to the target than a growing one.
+    The bar itself is 0.75 after week calibration: the drift adjustment
+    already lowers it in fast weeks, so the base bar stays strict.
     In a clearly dead week (drift < -0.015 and no candidate scores above
     1.2) the answer is the empty list, because any pick scores 0 on a
     no-breakout week.
@@ -46,8 +50,11 @@ VISITS_CAP = 25000
 TARGET = 100000
 R_CAP = 0.15
 DUR = 15          # days the fitted growth rate persists (established games)
-DUR_NEW = 8       # ... and for brand-new games (<= 7 live days)
-THR = 0.7         # minimum projected/needed ratio to pick
+DUR_NEW = 14        # ... and for brand-new games (<= 7 live days): a launch
+                    # ramp outlasts a week, so new games keep their fitted
+                    # rate as long as established ones do (v3)
+THR = 0.75        # minimum projected/needed ratio to pick
+FLAT_PENALTY = 0.20  # extra bar for flat/declining games (see game_score)
 NEW_MAX = 2       # at most this many brand-new games among the picks
 GATE_DRIFT = -0.015
 GATE_SCORE = 1.2
@@ -128,7 +135,7 @@ def game_score(cg, thr_eff):
     The acceptance bar is slope-aware: a flat or declining game must
     project much closer to the target than a growing one, because its
     ratio already counts a level that will not rise. Growing at least
-    5%/day keeps the base bar; flat or declining pays up to +0.15.
+    5%/day keeps the base bar; flat or declining pays up to FLAT_PENALTY.
     """
     if cg["visits"] >= VISITS_CAP:
         return None
@@ -182,7 +189,7 @@ def game_score(cg, thr_eff):
         return None
     score = proj / need
     if slope < 0.05:
-        thr_cand = thr_eff + 0.15 * max(0.0, min(1.0, 1.0 - slope / 0.05))
+        thr_cand = thr_eff + FLAT_PENALTY * max(0.0, min(1.0, 1.0 - slope / 0.05))
     else:
         thr_cand = thr_eff
     if score < thr_cand:
